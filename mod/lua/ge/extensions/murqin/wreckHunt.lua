@@ -64,6 +64,7 @@ local lastDecision            -- {counted, car, vehId, hunterId, evicted}, for t
 local replacedCar
 local wasReset = false
 local graveyard = {}          -- names of the wrecked cars, in crash order
+local greeted = false          -- once per game session, or it would pop up on every map change
 local up = vec3(0, 0, 1)
 
 local function notify(msg, kind)
@@ -374,7 +375,8 @@ local function returnHunter(h)
 end
 
 local function flipLastDecision()
-  if phase ~= "driving" or not lastDecision then return end
+  if phase ~= "driving" then return end
+  if not lastDecision then return notify("İptal edilecek kaza yok.", "info") end
   if lastDecision.counted then
     -- without a copy the hunter is the player's own old car
     if lastDecision.hunterId then removeHunter(lastDecision.hunterId, not lastDecision.car) end
@@ -462,7 +464,8 @@ local function start()
   adoptPlayerVehicle(veh:getID())
   phase = "driving"
   menuOpen[0] = false
-  notify("Başladık! Hurdaya çıkardığın her araba peşine düşecek.", "info")
+  if commands.isFreeCamera() then commands.setGameCamera() end -- the player may still be up in the air after placing the finish
+  notify("Başladık! Araba değiştirince eskisi peşine düşecek.", "info")
 end
 
 local function finish()
@@ -493,12 +496,13 @@ local function placeFinish()
     local dist = castRayStatic(from, dir, range)
     if dist >= range then return notify("Orada zemin yok, yere doğru bak.", "danger") end
     setPlacedFinish(from + dir * dist)
+    notify("Bitiş kondu! Shift+C ile arabana dön.", "info")
   else
     local veh = getPlayerVehicle(0)
     if not veh then return end
     setPlacedFinish(veh:getPosition())
+    notify("Bitiş kondu! Oraya varınca kurtulursun.", "info")
   end
-  notify("Bitiş kondu! Oraya varınca kurtulursun.", "info")
 end
 
 local function updateGoal(pos)
@@ -581,6 +585,7 @@ local function updateGame(dt)
 end
 
 local white, red, yellow = im.ImVec4(1, 1, 1, 1), im.ImVec4(1, 0.42, 0.36, 1), im.ImVec4(1, 0.8, 0.2, 1)
+local hint = im.ImVec4(0.75, 0.79, 0.85, 1) -- the theme draws disabled text in red, which reads as an error
 
 local function centeredText(text, color, scale)
   im.SetWindowFontScale(scale)
@@ -592,15 +597,28 @@ local function drawGraveyard(scale)
   if not graveyard[1] then return end
   im.Separator()
   centeredText("HURDALIK", red, scale)
-  local shown = math.min(#graveyard, 10)
+  local shown = math.min(#graveyard, 6) -- a longer list would reach down over the car
   for i = 1, shown do centeredText(string.format("#%d  %s", i, graveyard[i]), white, 0.75 * scale) end
   if #graveyard > shown then centeredText(string.format("ve %d hurda daha", #graveyard - shown), white, 0.75 * scale) end
 end
 
+-- Shown all the time, so it holds only the size of the pack; the distance comes up once a hunter is close.
+local function drawChase(scale)
+  local nearest
+  for _, h in ipairs(hunters) do
+    if h.awake and h.dist and (not nearest or h.dist < nearest) then nearest = h.dist end
+  end
+  centeredText(string.format("PEŞİNDE: %d", #hunters), white, scale)
+  if nearest and nearest < 40 then centeredText(string.format("DİBİNDE! %d m", math.floor(nearest)), red, 1.4 * scale) end
+end
+
 local function drawHud()
+  local finished, crashed = phase == "finished", flashTimer > 0
+  local tip = crashCount == 0 and elapsed < 20
+  if not (finished or crashed or tip or hunters[1]) then return end
   local view = im.GetMainViewport()
   local scale = view.Size.y / 1080 * 2.2
-  local width = 330 * scale
+  local width = ((finished or crashed or tip) and 330 or 150) * scale
   im.SetNextWindowPos(im.ImVec2(view.Pos.x + (view.Size.x - width) * 0.5, view.Pos.y + 10 * scale))
   im.SetNextWindowSize(im.ImVec2(width, 0))
   im.SetNextWindowBgAlpha(0.82)
@@ -608,22 +626,19 @@ local function drawHud()
     im.WindowFlags_NoNavFocus, im.WindowFlags_NoInputs, im.WindowFlags_AlwaysAutoResize)
   if im.Begin("##wreckHuntHud", nil, flags) then
     im.PushFont3("cairo_bold")
-    if phase == "finished" then
+    if finished then
       centeredText("KURTULDUN!", yellow, 1.6 * scale)
-      centeredText(string.format("%d kaza  |  %d:%02d  |  %.1f km", crashCount, math.floor(elapsed / 60), math.floor(elapsed % 60), distance / 1000), white, scale)
+      centeredText(string.format("%d kaza  |  %d:%02d  |  %s km", crashCount, math.floor(elapsed / 60), math.floor(elapsed % 60), (string.format("%.1f", distance / 1000):gsub("%.", ","))), white, scale)
       drawGraveyard(scale)
-    elseif flashTimer > 0 then
-      centeredText(string.format("%d. KAZA!", crashCount), red, 1.6 * scale)
+      im.Separator()
+      centeredText("Yeniden başla / kapat: F3", hint, 0.7 * scale)
+    elseif crashed then
+      centeredText(graveyard[crashCount], red, 1.3 * scale)
+      centeredText("hurdaya çıktı", white, scale)
+    elseif tip then
+      centeredText("Kaza yap, sonra yeni araba seç!", yellow, scale)
     else
-      local nearest
-      for _, h in ipairs(hunters) do
-        if h.awake and h.dist and (not nearest or h.dist < nearest) then nearest = h.dist end
-      end
-      centeredText(string.format("KAZA: %d   PEŞİNDE: %d", crashCount, #hunters), white, 1.2 * scale)
-      if nearest then
-        local close = nearest < 40
-        centeredText(string.format(close and "DİBİNDE! %d m" or "En yakın hurda: %d m", math.floor(nearest)), close and red or yellow, scale)
-      end
+      drawChase(scale)
     end
     im.PopFont()
   end
@@ -639,14 +654,15 @@ local function drawFinish()
   local pos = menuOpen[0] and getPlacedFinish()
   if not pos then return end
   debugDrawer:drawCylinder(pos, pos + vec3(0, 0, 80), 1.5, beamColor)
-  debugDrawer:drawTextAdvanced(pos + vec3(0, 0, 6), String("HEDEF"), finishText, true, false, finishBg)
+  debugDrawer:drawTextAdvanced(pos + vec3(0, 0, 6), String("BURAYA KAÇ"), finishText, true, false, finishBg)
 end
 
 local function drawLabels()
   for _, h in ipairs(hunters) do
-    local data = map.objects[h.id]
+    local data = not h.hiddenIn and map.objects[h.id]
     if data then
-      local text = h.awake and string.format("HURDA #%d", h.number) or string.format("HURDA #%d  %d", h.number, math.ceil(math.max(0, h.wakeIn)))
+      local text = not h.awake and string.format("HURDA #%d: %d sn", h.number, math.ceil(math.max(0, h.wakeIn)))
+        or string.format((h.dist or 0) > 50 and "#%d" or "HURDA #%d", h.number) -- far away the long labels pile up on each other
       debugDrawer:drawTextAdvanced(data.pos + vec3(0, 0, 2.2), String(text), labelColor, true, false, labelBg)
     end
   end
@@ -662,18 +678,24 @@ local function questionSlider(question, ptr, min, max, valueText)
 end
 
 local buttonGreen, buttonRed, buttonBlue = im.ImVec4(0.15, 0.55, 0.25, 1), im.ImVec4(0.6, 0.18, 0.15, 1), im.ImVec4(0.15, 0.35, 0.65, 1)
+local menuScale = 1
 local function bigButton(label, color, width)
   im.PushStyleColor2(im.Col_Button, color)
-  local clicked = im.Button(label, im.ImVec2(width, 36))
+  local clicked = im.Button(label, im.ImVec2(width, 36 * menuScale))
   im.PopStyleColor()
   return clicked
 end
 
 local function drawMenu()
-  im.SetNextWindowSize(im.ImVec2(440, 0), im.Cond_Appearing)
+  local view = im.GetMainViewport()
+  menuScale = view.Size.y / 1080 * 1.2
+  -- On the right, because the game puts its messages in the top left corner.
+  im.SetNextWindowPos(im.ImVec2(view.Pos.x + view.Size.x - 460 * menuScale, view.Pos.y + 70 * menuScale), im.Cond_FirstUseEver)
+  im.SetNextWindowSize(im.ImVec2(440 * menuScale, 0), im.Cond_Appearing)
   if im.Begin("Hurdalarım Peşimde", menuOpen) then
+    im.SetWindowFontScale(menuScale)
     im.TextWrapped("1. Kaza yap.")
-    im.TextWrapped("2. Araç menüsünden kendin yeni araba seç.")
+    im.TextWrapped("2. Araç menüsünden (Ctrl+E) yeni araba seç. Reset sayılmaz.")
     im.TextWrapped("3. Eski araban peşine düşer, KAÇ!")
     im.Separator()
     local placed = getPlacedFinish()
@@ -686,10 +708,10 @@ local function drawMenu()
       im.SameLine()
       if bigButton("SİL", buttonRed, full * 0.3 - 4) then setPlacedFinish(nil) end
     end
-    im.TextDisabled("Uzağa koymak için Shift+C ile kamerayı uçur, yere bak.")
+    im.TextColored(hint, commands.isFreeCamera() and "Shift+C ile arabana dönersin." or "Uzağa koymak için Shift+C ile kamerayı uçur, yere bak.")
     im.Separator()
     local changed = false
-    if questionSlider("Peşimde kaç araba olsun?", cfg.maxHunters, 1, 20, "%d araba") then
+    if questionSlider("Peşimde en fazla kaç hurda olsun?", cfg.maxHunters, 1, 20, "%d hurda") then
       changed = true
       deleteCars(evictOldest())
     end
@@ -699,7 +721,7 @@ local function drawMenu()
       onMadnessChanged()
     end
     im.Separator()
-    im.Text("Kovalayan arabalar:")
+    im.Text("Hurdalar:")
     changed = im.Checkbox("Bazısı karşıdan gelsin", cfg.ambush) or changed
     if im.Checkbox("Far yakıp korna çalsın", cfg.scare) then
       changed = true
@@ -716,9 +738,12 @@ local function drawMenu()
     else
       if bigButton("BAŞTAN BAŞLA", buttonGreen, width * 0.5 - 4) then start() end
       im.SameLine()
-      if bigButton("BİTİR", buttonRed, width * 0.5 - 4) then stop() end
+      if bigButton("KAPAT", buttonRed, width * 0.5 - 4) then
+        stop()
+        notify("Kovalamaca bitti, hurdalar gitti.", "info")
+      end
     end
-    im.TextDisabled("F3: bu menü     F4: son kazayı iptal et")
+    im.TextColored(hint, "F3: bu menü     F4: son kazayı iptal et")
   end
   im.End()
 end
@@ -743,7 +768,7 @@ local function onUpdate(dtReal, dtSim)
   end
   if phase == "idle" then return end
   if dtSim > 0 and phase ~= "finished" then updateGame(dtSim) end
-  if cfg.showLabels[0] then drawLabels() end
+  if cfg.showLabels[0] and phase == "driving" then drawLabels() end
   drawHud()
 end
 
@@ -782,6 +807,12 @@ local function onVehicleDestroyed(vehId)
   end
 end
 
+local function onWorldReadyState(state)
+  if state ~= 2 or greeted or isCareer() then return end
+  greeted = true
+  ui_message("Hurdalarım Peşimde hazır, F3'e bas!", 10, "wreckHunt", "info")
+end
+
 local function onClientEndMission()
   hunters = {} -- the level takes its vehicles down itself
   phase = "idle"
@@ -805,6 +836,7 @@ M.onBeforeVehicleReplaced = onBeforeVehicleReplaced
 M.onVehicleReplaced = onVehicleReplaced
 M.onVehicleSwitched = onVehicleSwitched
 M.onVehicleDestroyed = onVehicleDestroyed
+M.onWorldReadyState = onWorldReadyState
 M.onClientEndMission = onClientEndMission
 M.onExtensionLoaded = loadConfig
 M.onExtensionUnloaded = function()

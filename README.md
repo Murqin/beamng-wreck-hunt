@@ -13,7 +13,7 @@ A BeamNG.drive mod where every car you wreck comes back and hunts you. The in-ga
 - Hunters drive with hazards and high beams on, and honk when they get close
 - Put the finish wherever you look with the free camera; the mod remembers it for each map
 - Ordinary traffic can be made reckless, from "Normal" to "Psikopat"
-- The end screen lists every car you wrecked
+- The end screen lists the cars you wrecked
 
 ![The end screen with the list of wrecked cars](images/escaped.jpg)
 
