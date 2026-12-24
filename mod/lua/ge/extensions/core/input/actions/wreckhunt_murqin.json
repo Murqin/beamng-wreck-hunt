@@ -1,0 +1,4 @@
+{
+  "wreckhunt_murqin_menu": {"cat":"gameplay", "order": 900, "ctx": "tlua", "onDown": "if murqin_wreckHunt then murqin_wreckHunt.toggleMenu() end", "title": "Hurdalarım Peşimde: menü", "desc": "Mod menüsünü açar veya kapatır"},
+  "wreckhunt_murqin_flip": {"cat":"gameplay", "order": 901, "ctx": "tlua", "onDown": "if murqin_wreckHunt then murqin_wreckHunt.flipLastDecision() end", "title": "Hurdalarım Peşimde: son kazayı iptal et", "desc": "Son sayılan kazayı geri alır; yeniden basarsan tekrar sayar"}
+}

@@ -1,0 +1,8 @@
+{
+  "displayName":"Keyboard",
+  "imagePack":"keyboard",
+  "bindings":[
+    {"control":"f3", "action":"wreckhunt_murqin_menu"},
+    {"control":"f4", "action":"wreckhunt_murqin_flip"}
+  ]
+}
