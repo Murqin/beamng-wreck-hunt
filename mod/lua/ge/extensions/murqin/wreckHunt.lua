@@ -620,11 +620,6 @@ local function drawHud()
         if h.awake and h.dist and (not nearest or h.dist < nearest) then nearest = h.dist end
       end
       centeredText(string.format("KAZA: %d   PEŞİNDE: %d", crashCount, #hunters), white, 1.2 * scale)
-      if goalPos then
-        local data = map.objects[playerId]
-        local dist = data and data.pos:distance(goalPos) or 0
-        centeredText(dist < 1000 and string.format("Bitişe %d m", math.floor(dist)) or string.format("Bitişe %.1f km", dist / 1000), white, scale)
-      end
       if nearest then
         local close = nearest < 40
         centeredText(string.format(close and "DİBİNDE! %d m" or "En yakın hurda: %d m", math.floor(nearest)), close and red or yellow, scale)
@@ -639,8 +634,9 @@ local labelColor, labelBg = ColorF(1, 1, 1, 1), ColorI(170, 20, 20, 200)
 -- The debug text font has no "Ş" or "İ", so the labels in the world avoid them.
 local beamColor = ColorF(1, 0.8, 0.1, 0.35)
 local finishText, finishBg = ColorF(0, 0, 0, 1), ColorI(255, 205, 40, 230)
+-- Only while the menu is open, to show where the finish was put: during the chase nothing points the way to it.
 local function drawFinish()
-  local pos = phase == "driving" and goalPos or menuOpen[0] and getPlacedFinish()
+  local pos = menuOpen[0] and getPlacedFinish()
   if not pos then return end
   debugDrawer:drawCylinder(pos, pos + vec3(0, 0, 80), 1.5, beamColor)
   debugDrawer:drawTextAdvanced(pos + vec3(0, 0, 6), String("HEDEF"), finishText, true, false, finishBg)
